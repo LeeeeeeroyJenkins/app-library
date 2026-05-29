@@ -23,23 +23,22 @@ const (
 	ctxKeyRole
 )
 
-func UserID(ctx context.Context) int64 {
-	return ctx.Value(ctxKeyUserID).(int64)
-}
-
-func Role(ctx context.Context) models.Role {
-	return ctx.Value(ctxKeyRole).(models.Role)
+func Auth(ctx context.Context) (userID int64, role models.Role, ok bool) {
+	userID, ok1 := ctx.Value(ctxKeyUserID).(int64)
+	role, ok2 := ctx.Value(ctxKeyRole).(models.Role)
+	return userID, role, ok1 && ok2
 }
 
 func JWT(secret []byte) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := r.Header.Get("Authorization")
-			if h == "" || !strings.HasPrefix(strings.ToLower(h), "bearer ") {
+			scheme, raw, ok := strings.Cut(h, " ")
+			if !ok || !strings.EqualFold(scheme, "bearer") || raw == "" {
 				writeErr(w, http.StatusUnauthorized, "missing bearer token")
 				return
 			}
-			raw := strings.TrimSpace(h[7:])
+			raw = strings.TrimSpace(raw)
 			claims, err := auth.ParseToken(secret, raw)
 			if err != nil {
 				writeErr(w, http.StatusUnauthorized, "invalid token")
@@ -59,7 +58,7 @@ func RequireRole(roles ...models.Role) func(http.Handler) http.Handler {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			role, ok := r.Context().Value(ctxKeyRole).(models.Role)
+			_, role, ok := Auth(r.Context())
 			if !ok {
 				writeErr(w, http.StatusUnauthorized, "unauthorized")
 				return

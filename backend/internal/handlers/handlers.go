@@ -23,7 +23,7 @@ type Handlers struct {
 }
 
 func New(cfg config.Config, repo *repository.Repo) *Handlers {
-	return &Handlers{cfg: cfg, repo: repo}
+	return new(Handlers{cfg: cfg, repo: repo})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -61,7 +61,7 @@ func (h *Handlers) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.repo.CreateUser(r.Context(), strings.ToLower(strings.TrimSpace(req.Email)), string(hash), models.RoleUser)
 	if err != nil {
-		if strings.Contains(err.Error(), "duplicate") {
+		if _, ok := errors.AsType[repository.ErrDuplicateEmail](err); ok {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "email already registered"})
 			return
 		}
@@ -144,7 +144,7 @@ func (h *Handlers) DeleteBook(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "book not found"})
 			return
 		}
-		if err.Error() == "book has active loans" {
+		if _, ok := errors.AsType[repository.ErrBookActiveLoans](err); ok {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
@@ -164,7 +164,11 @@ func (h *Handlers) Borrow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "book_id required"})
 		return
 	}
-	uid := middleware.UserID(r.Context())
+	uid, _, ok := middleware.Auth(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
 	due := time.Now().AddDate(0, 0, h.cfg.LoanDays)
 	l, err := h.repo.BorrowBook(r.Context(), uid, req.BookID, due)
 	if err != nil {
@@ -172,7 +176,7 @@ func (h *Handlers) Borrow(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "book not found"})
 			return
 		}
-		if err.Error() == "no copies available" {
+		if _, ok := errors.AsType[repository.ErrNoCopies](err); ok {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
@@ -189,8 +193,11 @@ func (h *Handlers) ReturnLoan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
 		return
 	}
-	uid := middleware.UserID(r.Context())
-	role := middleware.Role(r.Context())
+	uid, role, ok := middleware.Auth(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
 	librarian := role == models.RoleLibrarian
 	now := time.Now()
 	l, fine, err := h.repo.ReturnLoan(r.Context(), id, uid, librarian, h.cfg.FinePerDayCents, now)
@@ -199,11 +206,11 @@ func (h *Handlers) ReturnLoan(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "loan not found"})
 			return
 		}
-		if err.Error() == "forbidden" {
+		if _, ok := errors.AsType[repository.ErrForbidden](err); ok {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 			return
 		}
-		if err.Error() == "already returned" {
+		if _, ok := errors.AsType[repository.ErrAlreadyReturned](err); ok {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
@@ -214,8 +221,11 @@ func (h *Handlers) ReturnLoan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) ListLoans(w http.ResponseWriter, r *http.Request) {
-	uid := middleware.UserID(r.Context())
-	role := middleware.Role(r.Context())
+	uid, role, ok := middleware.Auth(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
 	var loans []models.Loan
 	var err error
 	if role == models.RoleLibrarian {
@@ -231,8 +241,11 @@ func (h *Handlers) ListLoans(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) Me(w http.ResponseWriter, r *http.Request) {
-	uid := middleware.UserID(r.Context())
-	role := middleware.Role(r.Context())
+	uid, role, ok := middleware.Auth(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
 	u, err := h.repo.UserByID(r.Context(), uid)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

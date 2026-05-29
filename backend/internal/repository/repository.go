@@ -6,18 +6,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"library-app/backend/internal/models"
 )
-
-var ErrNotFound = errors.New("not found")
 
 type Repo struct {
 	pool *pgxpool.Pool
 }
 
 func New(pool *pgxpool.Pool) *Repo {
-	return &Repo{pool: pool}
+	return new(Repo{pool: pool})
 }
 
 func (r *Repo) CreateUser(ctx context.Context, email, hash string, role models.Role) (*models.User, error) {
@@ -28,9 +27,13 @@ func (r *Repo) CreateUser(ctx context.Context, email, hash string, role models.R
 	var u models.User
 	err := r.pool.QueryRow(ctx, q, email, hash, string(role)).Scan(&u.ID, &u.Email, &u.Role, &u.CreatedAt)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrDuplicateEmail{}
+		}
 		return nil, err
 	}
-	return &u, nil
+	return new(u), nil
 }
 
 func (r *Repo) UserByEmail(ctx context.Context, email string) (*models.User, error) {
@@ -40,7 +43,7 @@ func (r *Repo) UserByEmail(ctx context.Context, email string) (*models.User, err
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return &u, err
+	return new(u), err
 }
 
 func (r *Repo) UserByID(ctx context.Context, id int64) (*models.User, error) {
@@ -50,7 +53,7 @@ func (r *Repo) UserByID(ctx context.Context, id int64) (*models.User, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return &u, err
+	return new(u), err
 }
 
 func (r *Repo) ListBooks(ctx context.Context) ([]models.Book, error) {
@@ -82,7 +85,7 @@ func (r *Repo) CreateBook(ctx context.Context, title, author, isbn string, copie
 	err := r.pool.QueryRow(ctx, q, title, author, isbn, copies).Scan(
 		&b.ID, &b.Title, &b.Author, &b.ISBN, &b.TotalCopies, &b.AvailableCopies, &b.CreatedAt,
 	)
-	return &b, err
+	return new(b), err
 }
 
 func (r *Repo) DeleteBook(ctx context.Context, id int64) error {
@@ -97,7 +100,7 @@ func (r *Repo) DeleteBook(ctx context.Context, id int64) error {
 		return err
 	}
 	if active > 0 {
-		return errors.New("book has active loans")
+		return ErrBookActiveLoans{}
 	}
 
 	if _, err := tx.Exec(ctx, `DELETE FROM fines WHERE loan_id IN (SELECT id FROM loans WHERE book_id = $1)`, id); err != nil {
@@ -132,7 +135,7 @@ func (r *Repo) BorrowBook(ctx context.Context, userID, bookID int64, due time.Ti
 		return nil, err
 	}
 	if avail < 1 {
-		return nil, errors.New("no copies available")
+		return nil, ErrNoCopies{}
 	}
 
 	const ins = `
@@ -149,7 +152,7 @@ func (r *Repo) BorrowBook(ctx context.Context, userID, bookID int64, due time.Ti
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	return &l, nil
+	return new(l), nil
 }
 
 func (r *Repo) ReturnLoan(ctx context.Context, loanID, userID int64, librarian bool, finePerDayCents int64, now time.Time) (*models.Loan, int64, error) {
@@ -160,7 +163,6 @@ func (r *Repo) ReturnLoan(ctx context.Context, loanID, userID int64, librarian b
 	defer tx.Rollback(ctx)
 
 	var l models.Loan
-	var bookID int64
 	q := `
 		SELECT id, user_id, book_id, borrowed_at, due_at, returned_at
 		FROM loans WHERE id = $1 FOR UPDATE`
@@ -172,18 +174,15 @@ func (r *Repo) ReturnLoan(ctx context.Context, loanID, userID int64, librarian b
 		return nil, 0, err
 	}
 	if !librarian && l.UserID != userID {
-		return nil, 0, errors.New("forbidden")
+		return nil, 0, ErrForbidden{}
 	}
 	if l.ReturnedAt != nil {
-		return nil, 0, errors.New("already returned")
+		return nil, 0, ErrAlreadyReturned{}
 	}
 
 	var fineCents int64
 	if now.After(l.DueAt) {
-		days := int(now.Sub(l.DueAt).Hours() / 24)
-		if now.Sub(l.DueAt) > 0 && days == 0 {
-			days = 1
-		}
+		days := max(1, int(now.Sub(l.DueAt).Hours()/24))
 		fineCents = int64(days) * finePerDayCents
 		if fineCents > 0 {
 			_, err = tx.Exec(ctx, `INSERT INTO fines (loan_id, amount_cents, days_late) VALUES ($1, $2, $3)`, loanID, fineCents, days)
@@ -197,16 +196,16 @@ func (r *Repo) ReturnLoan(ctx context.Context, loanID, userID int64, librarian b
 	if err != nil {
 		return nil, 0, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE books SET available_copies = available_copies + 1 WHERE id = $1`, bookID)
+	_, err = tx.Exec(ctx, `UPDATE books SET available_copies = available_copies + 1 WHERE id = $1`, l.BookID)
 	if err != nil {
 		return nil, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, 0, err
 	}
-	l.ReturnedAt = &now
+	l.ReturnedAt = new(now)
 	l.FineCents = fineCents
-	return &l, fineCents, nil
+	return new(l), fineCents, nil
 }
 
 func (r *Repo) ListLoansForUser(ctx context.Context, userID int64) ([]models.Loan, error) {
@@ -247,7 +246,7 @@ func (r *Repo) listLoans(ctx context.Context, where string, arg any) ([]models.L
 		); err != nil {
 			return nil, err
 		}
-		l.Book = &b
+		l.Book = new(b)
 		out = append(out, l)
 	}
 	return out, rows.Err()

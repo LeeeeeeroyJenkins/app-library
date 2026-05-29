@@ -29,7 +29,7 @@ func SignToken(secret []byte, userID int64, role models.Role, ttl time.Duration)
 }
 
 func ParseToken(secret []byte, tokenStr string) (*Claims, error) {
-	t, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(t *jwt.Token) (any, error) {
+	t, err := jwt.ParseWithClaims(tokenStr, new(Claims{}), func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("unexpected signing method")
 		}

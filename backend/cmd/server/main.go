@@ -25,7 +25,10 @@ import (
 var migrationsFS embed.FS
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
 	ctx := context.Background()
 
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
@@ -37,7 +40,7 @@ func main() {
 	if err := runMigrations(ctx, pool); err != nil {
 		log.Fatalf("migrations: %v", err)
 	}
-	if err := seedLibrarian(ctx, pool); err != nil {
+	if err := seedLibrarian(ctx, pool, cfg); err != nil {
 		log.Fatalf("seed: %v", err)
 	}
 
@@ -69,11 +72,11 @@ func main() {
 		})
 	})
 
-	srv := &http.Server{
+	srv := new(http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           r,
 		ReadHeaderTimeout: 10 * time.Second,
-	}
+	})
 
 	go func() {
 		log.Printf("listening on %s", srv.Addr)
@@ -99,8 +102,8 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	return err
 }
 
-func seedLibrarian(ctx context.Context, pool *pgxpool.Pool) error {
-	hash, err := bcrypt.GenerateFromPassword([]byte("librarian123"), bcrypt.DefaultCost)
+func seedLibrarian(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(cfg.SeedLibrarianPassword), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
@@ -108,7 +111,7 @@ func seedLibrarian(ctx context.Context, pool *pgxpool.Pool) error {
 		INSERT INTO users (email, password_hash, role)
 		VALUES ($1, $2, 'librarian')
 		ON CONFLICT (email) DO NOTHING`,
-		"librarian@library.local", string(hash))
+		cfg.SeedLibrarianEmail, string(hash))
 	return err
 }
 
