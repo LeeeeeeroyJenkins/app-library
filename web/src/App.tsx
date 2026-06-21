@@ -1,13 +1,38 @@
 import type { ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, Link } from 'react-router-dom'
+import { api } from './api'
 import { AuthProvider, useAuth } from './auth'
 import BooksPage from './pages/BooksPage'
 import LoansPage from './pages/LoansPage'
 import LoginPage from './pages/LoginPage'
+import NotificationsPage from './pages/NotificationsPage'
 import RegisterPage from './pages/RegisterPage'
 
 function Nav() {
   const { user, logout } = useAuth()
+  const [unread, setUnread] = useState(0)
+
+  const loadUnread = useCallback(async () => {
+    if (!user) {
+      setUnread(0)
+      return
+    }
+    try {
+      const r = await api.notifications()
+      setUnread(r.unread_count)
+    } catch {
+      setUnread(0)
+    }
+  }, [user])
+
+  useEffect(() => {
+    void loadUnread()
+    if (!user) return
+    const id = window.setInterval(() => void loadUnread(), 60_000)
+    return () => window.clearInterval(id)
+  }, [loadUnread, user])
+
   return (
     <nav className="nav">
       <Link to="/" className="nav-brand">
@@ -15,7 +40,15 @@ function Nav() {
       </Link>
       <div className="nav-links">
         <Link to="/">Книги</Link>
-        {user && <Link to="/loans">Мои выдачи</Link>}
+        {user && (
+          <>
+            <Link to="/loans">Мои выдачи</Link>
+            <Link to="/notifications" className="nav-notifications">
+              Уведомления
+              {unread > 0 && <span className="nav-badge">{unread > 99 ? '99+' : unread}</span>}
+            </Link>
+          </>
+        )}
         {user ? (
           <>
             <span className="badge" style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -86,6 +119,16 @@ function AppRoutes() {
           <RequireAuth>
             <Layout>
               <LoansPage />
+            </Layout>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/notifications"
+        element={
+          <RequireAuth>
+            <Layout>
+              <NotificationsPage />
             </Layout>
           </RequireAuth>
         }

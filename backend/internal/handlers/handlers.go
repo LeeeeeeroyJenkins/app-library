@@ -183,6 +183,7 @@ func (h *Handlers) Borrow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	h.createLoanBorrowedNotification(r, l)
 	writeJSON(w, http.StatusCreated, map[string]any{"loan": l})
 }
 
@@ -217,6 +218,7 @@ func (h *Handlers) ReturnLoan(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	h.createLoanReturnedNotification(r, l, fine)
 	writeJSON(w, http.StatusOK, map[string]any{"loan": l, "fine_cents": fine})
 }
 

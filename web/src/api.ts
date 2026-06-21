@@ -27,6 +27,24 @@ export type Loan = {
   book?: Book
 }
 
+export type NotificationType =
+  | 'loan_borrowed'
+  | 'loan_due_soon'
+  | 'loan_overdue'
+  | 'loan_returned'
+  | 'loan_returned_fine'
+
+export type Notification = {
+  id: number
+  user_id: number
+  loan_id?: number | null
+  type: NotificationType
+  title: string
+  body: string
+  read_at?: string | null
+  created_at: string
+}
+
 const TOKEN_KEY = 'library_token'
 
 export function getToken(): string | null {
@@ -90,4 +108,10 @@ export const api = {
   returnLoan: (id: number) =>
     req<{ loan: Loan; fine_cents: number }>(`/loans/${id}/return`, { method: 'POST', body: '{}' }),
   loans: () => req<{ loans: Loan[] }>('/loans'),
+  notifications: () =>
+    req<{ notifications: Notification[]; unread_count: number }>('/notifications'),
+  markNotificationRead: (id: number) =>
+    req<void>(`/notifications/${id}/read`, { method: 'PATCH' }),
+  markAllNotificationsRead: () =>
+    req<void>('/notifications/read-all', { method: 'POST', body: '{}' }),
 }

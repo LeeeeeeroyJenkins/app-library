@@ -45,3 +45,24 @@ type Fine struct {
 	DaysLate  int       `json:"days_late"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+type NotificationType string
+
+const (
+	NotificationLoanBorrowed    NotificationType = "loan_borrowed"
+	NotificationLoanDueSoon     NotificationType = "loan_due_soon"
+	NotificationLoanOverdue     NotificationType = "loan_overdue"
+	NotificationLoanReturned    NotificationType = "loan_returned"
+	NotificationLoanReturnedFine NotificationType = "loan_returned_fine"
+)
+
+type Notification struct {
+	ID        int64            `json:"id"`
+	UserID    int64            `json:"user_id"`
+	LoanID    *int64           `json:"loan_id,omitempty"`
+	Type      NotificationType `json:"type"`
+	Title     string           `json:"title"`
+	Body      string           `json:"body"`
+	ReadAt    *time.Time       `json:"read_at,omitempty"`
+	CreatedAt time.Time        `json:"created_at"`
+}
