@@ -13,14 +13,16 @@ import (
 const defaultJWTSecret = "dev-secret-change-in-production"
 
 type Config struct {
-	Port                  string
-	DatabaseURL           string
-	JWTSecret             string
-	LoanDays              int
-	FinePerDayCents       int64
-	AccessTokenTTL        time.Duration
-	SeedLibrarianEmail    string
-	SeedLibrarianPassword string
+	Port                    string
+	DatabaseURL             string
+	JWTSecret               string
+	LoanDays                int
+	FinePerDayCents         int64
+	AccessTokenTTL          time.Duration
+	SeedLibrarianEmail      string
+	SeedLibrarianPassword   string
+	NotifierIntervalMinutes int
+	DueSoonHours            int
 }
 
 func Load() (Config, error) {
@@ -74,15 +76,33 @@ func Load() (Config, error) {
 		return Config{}, errors.New("SEED_LIBRARIAN_EMAIL and SEED_LIBRARIAN_PASSWORD must not be empty")
 	}
 
+	notifierMin, err := envInt("NOTIFIER_INTERVAL_MINUTES", 60)
+	if err != nil {
+		return Config{}, fmt.Errorf("NOTIFIER_INTERVAL_MINUTES: %w", err)
+	}
+	if notifierMin < 1 {
+		return Config{}, errors.New("NOTIFIER_INTERVAL_MINUTES must be >= 1")
+	}
+
+	dueSoonHours, err := envInt("DUE_SOON_HOURS", 24)
+	if err != nil {
+		return Config{}, fmt.Errorf("DUE_SOON_HOURS: %w", err)
+	}
+	if dueSoonHours < 1 {
+		return Config{}, errors.New("DUE_SOON_HOURS must be >= 1")
+	}
+
 	return Config{
-		Port:                  port,
-		DatabaseURL:           databaseURL,
-		JWTSecret:             jwtSecret,
-		LoanDays:              loanDays,
-		FinePerDayCents:       finePerDay,
-		AccessTokenTTL:        time.Duration(ttlMin) * time.Minute,
-		SeedLibrarianEmail:    seedEmail,
-		SeedLibrarianPassword: seedPassword,
+		Port:                    port,
+		DatabaseURL:             databaseURL,
+		JWTSecret:               jwtSecret,
+		LoanDays:                loanDays,
+		FinePerDayCents:         finePerDay,
+		AccessTokenTTL:          time.Duration(ttlMin) * time.Minute,
+		SeedLibrarianEmail:      seedEmail,
+		SeedLibrarianPassword:   seedPassword,
+		NotifierIntervalMinutes: notifierMin,
+		DueSoonHours:            dueSoonHours,
 	}, nil
 }
 
